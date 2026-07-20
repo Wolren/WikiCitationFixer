@@ -34,6 +34,10 @@ class WaybackMixin:
                 closest = snaps.get("closest", {})
                 if closest.get("available"):
                     archive_url = closest["url"]
+                    # Wayback API sometimes returns http://web.archive.org/
+                    # normalize to https://web.archive.org/
+                    if archive_url.startswith("http://web.archive.org/"):
+                        archive_url = "https://web.archive.org/" + archive_url[len("http://web.archive.org/"):]
                     ts = closest["timestamp"]
                     date_str = f"{ts[:4]}-{ts[4:6]}-{ts[6:8]}"
                     self._cached_set(cache_key, (archive_url, date_str))
