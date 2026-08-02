@@ -10,7 +10,7 @@ class TestConvertToSfn:
         result = convert_to_sfn(text)
         assert "{{sfn|Smith|2024|p=42}}" in result
         assert "{{cite book" in result
-        assert "==Sources==" in result
+        assert "== Sources ==" in result
 
     def test_page_range_uses_pp(self):
         text = (
@@ -28,7 +28,7 @@ class TestConvertToSfn:
         result = convert_to_sfn(text)
         assert "{{sfn" not in result
         assert "{{cite book" in result
-        assert "==Sources==" not in result
+        assert "== Sources ==" not in result
 
     def test_named_ref_converts_def_and_reuse(self):
         text = (
@@ -53,9 +53,8 @@ class TestConvertToSfn:
         result = convert_to_sfn(text)
         # Reuse with Reference page becomes {{sfn}} with page
         assert "{{sfn|White|2021|p=10}}" in result
-        # Definition without Reference page becomes {{sfn}} without page
-        assert "{{sfn|White|2021}}" in result
-        assert result.count("{{sfn|White|2021") == 2
+        # Definition without Reference page stays inline (TS parity)
+        assert '<ref name="bar">' in result
 
     def test_reflist_not_touched(self):
         text = (
@@ -65,13 +64,14 @@ class TestConvertToSfn:
         )
         result = convert_to_sfn(text)
         assert "{{reflist}}" in result
-        assert "==Sources==" in result
+        assert "== Sources ==" in result
 
-    def test_no_author_skipped(self):
+    def test_no_author_uses_title_fallback(self):
+        # TS parity: title becomes the surname fallback
         text = "<ref>{{cite web | title=No Author | date=2020}}</ref>{{Reference page|page=42}}"  # noqa: E501
         result = convert_to_sfn(text)
+        assert "{{sfn|No Author|2020|p=42}}" in result
         assert "{{cite web" in result
-        assert "{{sfn" not in result
 
     def test_no_year_skipped(self):
         text = "<ref>{{cite book | last=A | first=B | title=T}}</ref>{{Reference page|page=42}}"  # noqa: E501
@@ -79,7 +79,7 @@ class TestConvertToSfn:
         assert "{{cite book" in result
         assert "{{sfn" not in result
 
-    def test_sources_deduplicated(self):
+    def test_sources_deduplicated_by_cite_text(self):
         text = (
             "<ref>{{cite book | last=Same | first=X"
             " | title=T1 | date=2020}}</ref>{{Reference page|page=5}}\n"
@@ -88,14 +88,16 @@ class TestConvertToSfn:
         )
         result = convert_to_sfn(text)
         assert result.count("{{sfn|Same|2020|p=") == 2
-        assert result.count("==Sources==") == 1
-        assert result.count("* {{cite book") == 1  # deduplicated
-        assert "T1" in result  # first body kept
+        assert result.count("== Sources ==") == 1
+        # Different works stay in Sources (validity: T2 must not vanish)
+        assert result.count("* {{cite book") == 2
+        assert "T1" in result
+        assert "T2" in result
 
     def test_vancouver_vauthors(self):
         text = "<ref>{{citation | vauthors = Rappoport A | title=T | date=2024}}</ref>{{Reference page|page=42}}"  # noqa: E501
         result = convert_to_sfn(text)
-        assert "{{sfn|Rappoport|2024|p=42}}" in result
+        assert "{{sfn|Rappoport A|2024|p=42}}" in result
 
     def test_multi_author_up_to_four(self):
         text = (
@@ -106,8 +108,8 @@ class TestConvertToSfn:
         result = convert_to_sfn(text)
         assert "{{sfn|A|B|C|2020" in result
 
-    def test_duplicate_author_year_converted(self):
-        """Cite without Reference page but same author+year as converted cite."""
+    def test_duplicate_author_year_unconverted_without_rp(self):
+        """Cite without Reference page stays inline (TS parity — no rp, no convert)."""
         text = (
             "<ref>{{cite book | last=Z | first=Z"
             " | title=T1 | date=2019}}</ref>{{Reference page|page=5}}\n"
@@ -116,14 +118,15 @@ class TestConvertToSfn:
         )
         result = convert_to_sfn(text)
         assert "{{sfn|Z|2019|p=5}}" in result
-        assert "{{sfn|Z|2019}}" in result  # duplicate without page
-        assert "<ref" not in result  # all ref tags removed
+        # the second (no rp) stays a full inline citation
+        assert "{{sfn|Z|2019}}" not in result
+        assert "<ref>{{cite book" in result
 
     def test_no_change_for_inline_without_ref(self):
         text = "{{cite book | last=A | title=T}}"
         result = convert_to_sfn(text)
         assert "{{sfn" not in result
-        assert "==Sources==" not in result
+        assert "== Sources ==" not in result
 
     def test_nested_template(self):
         text = (
@@ -172,14 +175,129 @@ class TestConvertToSfn:
         result = convert_to_sfn(text)
         assert "{{sfn|De Groot|1901" in result
 
-    def test_sources_inserted_before_references(self):
+    def test_sources_inserted_after_references(self):
         text = (
             "Body text.<ref>{{cite book | last=A | first=B"
             " | title=T | date=2020}}</ref>{{Reference page|page=10}}"
             "\n\n==References==\n{{reflist}}"
         )
         result = convert_to_sfn(text)
-        assert "==Sources==\n* {{cite book" in result
-        ref_pos = result.find("==References==")
-        src_pos = result.find("==Sources==")
-        assert src_pos < ref_pos
+        # TS parity: Sources section goes after the References section
+        ref_pos = result.find("{{reflist}}")
+        src_pos = result.find("== Sources ==")
+        assert ref_pos < src_pos
+        assert "== Sources ==\n* {{cite book" in result
+
+    # --- New TS-parity behaviors ---
+
+    def test_rp_variant_case_insensitive(self):
+        for variant in ("Rp", "RP", "reference page", "Reference page"):
+            text = (
+                "<ref>{{cite web | last=Smith | first=JA | title=Foo"
+                " | year=2020}}</ref>{{" + variant + "|p=15}}"
+            )
+            result = convert_to_sfn(text)
+            assert "{{sfn|Smith|2020|p=15}}" in result, variant
+
+    def test_rp_bare_number(self):
+        text = "<ref>{{cite web | last=Smith | first=JA | title=Foo | year=2020}}</ref>{{rp|23}}"  # noqa: E501
+        result = convert_to_sfn(text)
+        assert "{{sfn|Smith|2020|p=23}}" in result
+
+    def test_rp_loc_param(self):
+        text = "<ref>{{cite web | last=Smith | first=JA | title=Foo | year=2020}}</ref>{{rp|p=15|loc=Table 2}}"  # noqa: E501
+        result = convert_to_sfn(text)
+        assert "{{sfn|Smith|2020|loc=Table 2|p=15}}" in result
+
+    def test_rp_bare_number_with_loc(self):
+        text = "<ref>{{cite book | last=Jones | first=B | title=Bar | year=2021}}</ref>{{rp|23|loc=§4}}"  # noqa: E501
+        result = convert_to_sfn(text)
+        assert "{{sfn|Jones|2021|loc=§4|p=23}}" in result
+
+    def test_page_conflict_modes(self):
+        text = (
+            "<ref>{{cite book | last=Smith | first=JA | title=Foo"
+            " | year=2020 | pages=1-10}}</ref>{{rp|p=42}}"
+        )
+        # default rp mode: rp wins
+        assert "{{sfn|Smith|2020|p=42}}" in convert_to_sfn(text)
+        # cite mode: cite's pages win, rp ignored
+        result = convert_to_sfn(text, page_conflict="cite")
+        assert "{{sfn|Smith|2020|pp=1-10}}" in result
+        assert "p=42" not in result
+        # both mode: merged, rp wins on conflict
+        result = convert_to_sfn(text, page_conflict="both")
+        assert "{{sfn|Smith|2020|p=42|pp=1-10}}" in result
+
+    def test_self_closing_reuse_with_rp(self):
+        text = (
+            '<ref name="S">{{cite web | last=Smith | first=JA | title=Foo'
+            " | year=2020}}</ref>{{rp|p=15}}\n"
+            '<ref name="S" />{{rp|page=42}}'
+        )
+        result = convert_to_sfn(text)
+        assert "{{sfn|Smith|2020|p=15}}" in result
+        assert "{{sfn|Smith|2020|p=42}}" in result
+
+    def test_existing_sfn_not_duplicated(self):
+        text = (
+            "{{sfn|Smith|2020|p=15}}\n"
+            "<ref>{{cite web | last=Smith | first=JA | title=Foo"
+            " | year=2020}}</ref>{{rp|p=15}}"
+        )
+        result = convert_to_sfn(text)
+        assert result.count("{{sfn|Smith|2020|p=15}}") == 1
+
+    def test_comment_and_nowiki_untouched(self):
+        text = (
+            "<!-- <ref>{{cite web | last=Smith | first=JA | title=Foo"
+            " | year=2020}}</ref>{{rp|p=15}} -->\n"
+            "<ref>{{cite web | last=Smith | first=JA | title=Foo"
+            " | year=2020}}</ref>{{rp|p=15}}"
+        )
+        result = convert_to_sfn(text)
+        # comment content preserved verbatim
+        assert "<!-- <ref>{{cite web" in result
+        # real citation converted once
+        assert result.count("{{sfn|Smith|2020|p=15}}") == 1
+
+    def test_ref_param_preserved(self):
+        text = (
+            "<ref>{{cite web | last=Smith | first=JA | title=Foo"
+            " | year=2020 | ref=harv}}</ref>{{rp|p=15}}"
+        )
+        result = convert_to_sfn(text)
+        assert "{{sfn|Smith|2020|p=15|ref=harv}}" in result
+
+    def test_forward_reference_reuse_converted(self):
+        """Reuse before definition still converts (robustness over TS)."""
+        text = (
+            '<ref name="Fwd" />{{rp|p=42}}\n'
+            '<ref name="Fwd">{{cite book | last=Forward | first=F'
+            " | title=T | date=2021}}</ref>{{rp|p=10}}"
+        )
+        result = convert_to_sfn(text)
+        assert "{{sfn|Forward|2021|p=42}}" in result
+        assert "{{sfn|Forward|2021|p=10}}" in result
+
+    def test_sources_section_dedup_within_existing(self):
+        text = (
+            "Text\n\n== Sources ==\n"
+            "* {{cite web | last=Old | title=Already here | year=2019}}\n\n"
+            "More text\n\n"
+            "<ref>{{cite web | last=Smith | first=JA | title=Foo"
+            " | year=2020}}</ref>{{rp|p=15}}"
+        )
+        result = convert_to_sfn(text)
+        assert result.count("== Sources ==") == 1
+        assert "Already here" in result
+        assert "| title=Foo" in result
+
+    def test_works_cited_heading_recognized(self):
+        text = (
+            "<ref>{{cite web | last=Smith | first=JA | title=Foo"
+            " | year=2020}}</ref>{{rp|p=15}}\n\n== Works cited ==\n* existing"
+        )
+        result = convert_to_sfn(text)
+        assert result.count("== Works cited ==") == 1
+        assert "* existing" in result

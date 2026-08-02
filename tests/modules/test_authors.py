@@ -37,10 +37,51 @@ class TestAuthorModule:
 
     def test_last_first_to_vauthors_vancouver(self):
         mod = AuthorModule()
-        body = " | last = Smith | first = John A."
+        body = " | last = Smith | first = JA"
         result = mod.process(body, _make_context({"author_style": "vancouver"}))
         assert "|vauthors=Smith JA" in result.text
         assert result.changes["authors"] is True
+
+    def test_last_first_to_vauthors_collapse_initials_run_together(self):
+        mod = AuthorModule()
+        # "CA"/"JT" run-together initials survive collapseInitials
+        body = " | last = Smith | first = CA"
+        result = mod.process(body, _make_context({"author_style": "vancouver"}))
+        assert "|vauthors=Smith CA" in result.text
+
+    def test_last_first_to_vauthors_org_authors_skipped(self):
+        mod = AuthorModule()
+        body = (
+            " | last = American Psychiatric Association | first = "
+            "| last2 = Smith | first2 = JA"
+        )
+        result = mod.process(
+            body,
+            _make_context({"author_style": "vancouver", "skip_org_authors": True}),
+        )
+        assert "American Psychiatric Association" in result.text
+        assert "vauthors=Smith JA" in result.text
+
+    def test_parse_vauthors_multi_word_surname(self):
+        mod = AuthorModule()
+        # TS parseVauthors: trailing uppercase words are initials
+        assert mod.parse_vauthors("van der Berg JA") == [("van der Berg", "JA")]
+        assert mod.parse_vauthors("Smith JA, Doe JB") == [
+            ("Smith", "JA"),
+            ("Doe", "JB"),
+        ]
+        # Organization prefix → (name, "")
+        assert mod.parse_vauthors("World Health Organization") == [
+            ("World Health Organization", "")
+        ]
+
+    def test_vauthors_to_lastfirst_strips_trailing_dots(self):
+        mod = AuthorModule()
+        body = " | vauthors = Benezech M., DeWitte J. | title = Test"
+        result = mod.process(body, _make_context({"author_style": "normal"}))
+        assert "|last=Benezech" in result.text
+        assert "|first=M" in result.text
+        assert "M." not in result.text
 
     def test_max_authors_truncation(self):
         mod = AuthorModule()

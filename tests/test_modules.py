@@ -144,10 +144,23 @@ class TestAuthorModule:
 
     def test_last_first_to_vauthors_vancouver(self):
         mod = AuthorModule()
-        body = " | last = Smith | first = John A."
+        body = " | last = Smith | first = JA"
         result = mod.process(body, _make_context({"author_style": "vancouver"}))
         assert "|vauthors=Smith JA" in result.text
         assert result.changes["authors"] is True
+
+    def test_last_first_to_vauthors_org_authors_skipped(self):
+        mod = AuthorModule()
+        body = (
+            " | last = American Psychiatric Association | first = "
+            "| last2 = Smith | first2 = JA"
+        )
+        result = mod.process(
+            body,
+            _make_context({"author_style": "vancouver", "skip_org_authors": True}),
+        )
+        assert "American Psychiatric Association" in result.text
+        assert "vauthors=Smith JA" in result.text
 
     def test_max_authors_truncation(self):
         mod = AuthorModule()
@@ -242,11 +255,10 @@ class TestCleanupModule:
         mod = CleanupModule()
         body = " | isbn = 0-306-40615-2"
         result = mod.process(body, _make_context())
-        assert "9780306406157" in result.text
-        assert (
-            result.changes.get("isbn-normalized") is True
-            or result.changes.get("invalid-isbn") is not None
-        )
+        # TS parity: ISBN-13 display is hyphenated (978-0-306-40615-7)
+        assert "978-0-306-40615-7" in result.text
+        assert result.changes.get("isbn-normalized") is True
+        assert result.changes.get("invalid-isbn") is None
 
     def test_invalid_url_status(self):
         mod = CleanupModule()

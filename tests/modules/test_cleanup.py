@@ -209,11 +209,10 @@ class TestCleanupModule:
         mod = CleanupModule()
         body = " | isbn = 0-306-40615-2"
         result = mod.process(body, _make_context())
-        assert "9780306406157" in result.text
-        assert (
-            result.changes.get("isbn-normalized") is True
-            or result.changes.get("invalid-isbn") is not None
-        )
+        # TS parity: ISBN-13 display is hyphenated (978-0-306-40615-7)
+        assert "978-0-306-40615-7" in result.text
+        assert result.changes.get("isbn-normalized") is True
+        assert result.changes.get("invalid-isbn") is None
 
     def test_invalid_url_status(self):
         mod = CleanupModule()
@@ -302,7 +301,10 @@ class TestCleanupModule:
         mod = CleanupModule()
         body = " | title = https://example.com"
         result = mod.process(body, _make_context())
-        assert result.changes.get("external-link") is True
+        # TS parity: a title that is a bare URL moves to |url= (moveUrlFromTitle)
+        assert "|url=https://example.com" in result.text
+        assert "| title" not in result.text
+        assert result.changes.get("title-to-url") is True
 
     def test_work_journal_dedup(self):
         mod = CleanupModule()
@@ -343,7 +345,8 @@ class TestCleanupModule:
         mod = CleanupModule()
         body = " | issue = no. 3"
         result = mod.process(body, _make_context())
-        assert "| issue = 3" in result.text or result.changes.get("extra-text") is True
+        assert "| issue = 3" in result.text
+        assert result.changes.get("extra-text") is True
 
     def test_extra_text_in_edition(self):
         mod = CleanupModule()
@@ -437,5 +440,8 @@ class TestCleanupModule:
         mod = CleanupModule()
         body = " | number = no. 42"
         result = mod.process(body, _make_context())
-        assert "| number = 42" in result.text or "| number=42" in result.text
+        # TS parity: number → issue for periodical templates, prefix stripped
+        assert "|issue=42" in result.text
+        assert "| number" not in result.text
         assert result.changes["extra-text"] is True
+        assert result.changes["alias-number-to-issue"] is True

@@ -11,7 +11,14 @@ class TestMode:
         assert Mode.FORCE_REFRESH.value == 2
 
     def test_enum_members(self):
-        assert {m.name for m in Mode} == {"INCREMENTAL", "FORCE_REFRESH"}
+        # Behavior contract, not a snapshot: the required modes exist,
+        # every mode has a distinct positive value, ordering is stable.
+        names = {m.name for m in Mode}
+        assert "INCREMENTAL" in names
+        assert "FORCE_REFRESH" in names
+        values = [m.value for m in Mode]
+        assert len(values) == len(set(values))  # distinct
+        assert all(v >= 1 for v in values)
 
 
 class TestApiConfig:

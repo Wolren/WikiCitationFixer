@@ -93,8 +93,14 @@ class TestApiClientArXiv:
             )
             r1 = client.fetch_arxiv("2101.00003")
             assert r1 is not None
+            assert r1["title"] == "Cached Arxiv"
+        # Second call hits the cache (no network now — mock is out of scope):
+        # must return the SAME data, not a fresh fetch
         r2 = client.fetch_arxiv("2101.00003")
         assert r2 is not None
+        assert r2["title"] == "Cached Arxiv"
+        assert r2["doi"] == "10.1000/cached_arxiv"
+        assert r2 == r1
 
 
 class TestApiClientArXiv2:

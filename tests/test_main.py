@@ -8,6 +8,30 @@ from wikifix import __version__
 from wikifix.__main__ import MODULE_REGISTRY, build_argparser, main
 
 
+class _NullApi:
+    """Stub ApiClient: same config surface, every fetch returns None.
+
+    Makes CLI end-to-end tests deterministic — no live network calls,
+    expand/archive/id modules see no data and leave bodies unchanged.
+    """
+
+    def __init__(self, config=None, mode=None):
+        self.config = config
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+@pytest.fixture
+def no_network(monkeypatch):
+    import wikifix.pipeline as pipeline_mod
+
+    monkeypatch.setattr(
+        pipeline_mod, "ApiClient", _NullApi, raising=True
+    )
+    return _NullApi
+
+
 class TestBuildArgparser:
     def test_parser_created(self):
         parser = build_argparser()
@@ -156,25 +180,65 @@ class TestMainErrorUnknownModule:
 
 
 class TestMainNoCache:
-    def test_no_cache_disables_caching(self):
-        with patch.object(sys, "argv", ["wikifix", "--list-modules", "--no-cache"]):
-            with pytest.raises(SystemExit):
-                main()
+    def test_no_cache_disables_caching(self, tmp_path, no_network):
+        inp = tmp_path / "in.txt"
+        out = tmp_path / "out.txt"
+        cache = tmp_path / "cache"
+        inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
+        with patch.object(
+            sys,
+            "argv",
+            [
+                "wikifix",
+                "--no-cache",
+                "--cache-dir",
+                str(cache),
+                "-i",
+                str(inp),
+                "-o",
+                str(out),
+            ],
+        ):
+            main()
+        # --no-cache means FORCE_REFRESH behavior: no cache directory is used
+        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "title = Test" in result
 
-    def test_no_cache_passed_to_config(self):
-        with patch.object(sys, "argv", ["wikifix", "--list-modules", "--no-cache"]):
-            with pytest.raises(SystemExit):
-                main()
+    def test_no_cache_passed_to_config(self, tmp_path, no_network):
+        inp = tmp_path / "in.txt"
+        out = tmp_path / "out.txt"
+        inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
+        with patch.object(
+            sys,
+            "argv",
+            ["wikifix", "--no-cache", "-i", str(inp), "-o", str(out)],
+        ):
+            main()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        assert "title = Test" in result
 
 
 class TestMainModuleOptions:
-    def test_no_spacing_excludes_module(self):
-        with patch.object(sys, "argv", ["wikifix", "--list-modules", "--no-spacing"]):
-            with pytest.raises(SystemExit):
-                main()
-
-    def test_bare_flag_clears_defaults(self, tmp_path):
+    def test_no_spacing_excludes_module(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
+        out = tmp_path / "out.txt"
+        # Spacing-style marker: no-space params stay untouched without spacing module
+        inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
+        with patch.object(
+            sys,
+            "argv",
+            ["wikifix", "--no-spacing", "-i", str(inp), "-o", str(out)],
+        ):
+            main()
+        result = out.read_text(encoding="utf-8")
+        # spacing excluded → no "| title = " normalization
+        assert "|title=Test" in result
+
+    def test_bare_flag_clears_defaults(self, tmp_path, no_network):
+        inp = tmp_path / "in.txt"
+        out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
         with patch.object(
             sys,
@@ -187,12 +251,17 @@ class TestMainModuleOptions:
                 "-i",
                 str(inp),
                 "-o",
-                str(tmp_path / "out.txt"),
+                str(out),
             ],
         ):
             main()
+        assert out.exists()
+        # --bare cleared the default module set; only spacing ran
+        result = out.read_text(encoding="utf-8")
+        assert "| title = Test" in result
+        assert "| journal" not in result
 
-    def test_sort_flag_adds_sort(self, tmp_path):
+    def test_sort_flag_adds_sort(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -200,9 +269,13 @@ class TestMainModuleOptions:
             sys, "argv", ["wikifix", "--sort", "-i", str(inp), "-o", str(out)]
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal | title = Test}}" in result
+        # no live expansion happened (network stubbed): no journal/date added
+        assert "journal =" not in result
+        assert "date =" not in result
 
-    def test_dedup_flag_adds_dedup(self, tmp_path):
+    def test_dedup_flag_adds_dedup(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |doi=10.1000/abc}}", encoding="utf-8")
@@ -210,9 +283,12 @@ class TestMainModuleOptions:
             sys, "argv", ["wikifix", "--dedup", "-i", str(inp), "-o", str(out)]
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        # dedup module ran; citation preserved (only one occurrence)
+        assert "{{cite journal" in result
+        assert "10.1000/abc" in result
 
-    def test_cleanup_flag_adds_cleanup(self, tmp_path):
+    def test_cleanup_flag_adds_cleanup(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -220,9 +296,11 @@ class TestMainModuleOptions:
             sys, "argv", ["wikifix", "--cleanup", "-i", str(inp), "-o", str(out)]
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        assert "title = Test" in result
 
-    def test_enrich_mode(self, tmp_path):
+    def test_enrich_mode(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -230,7 +308,9 @@ class TestMainModuleOptions:
             sys, "argv", ["wikifix", "--enrich", "-i", str(inp), "-o", str(out)]
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        assert "title = Test" in result
 
     def test_input_file_not_found(self):
         with patch.object(sys, "argv", ["wikifix", "-i", "nonexistent.txt"]):
@@ -244,7 +324,7 @@ class TestMainModuleOptions:
                 main()
             assert exc.value.code == 0
 
-    def test_diff_flag_displays_diff(self, tmp_path, capsys):
+    def test_diff_flag_displays_diff(self, tmp_path, capsys, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -264,8 +344,10 @@ class TestMainModuleOptions:
         ):
             main()
         assert out.exists()
+        captured = capsys.readouterr()
+        assert "title = Test" in captured.out
 
-    def test_force_refresh_mode(self, tmp_path):
+    def test_force_refresh_mode(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -273,7 +355,9 @@ class TestMainModuleOptions:
             sys, "argv", ["wikifix", "--force", "-i", str(inp), "-o", str(out)]
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        assert "title = Test" in result
 
     def test_ref_names_flag(self, tmp_path):
         inp = tmp_path / "in.txt"
@@ -289,7 +373,7 @@ class TestMainModuleOptions:
         result = out.read_text(encoding="utf-8")
         assert 'name="Smith2024"' in result
 
-    def test_no_module_excludes_correctly(self, tmp_path):
+    def test_no_module_excludes_correctly(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -299,9 +383,12 @@ class TestMainModuleOptions:
             ["wikifix", "--no-expand", "--no-ids", "-i", str(inp), "-o", str(out)],
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        # no expand: journal/date never added by lookup
+        assert "journal =" not in result
 
-    def test_ids_option(self, tmp_path):
+    def test_ids_option(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -309,9 +396,11 @@ class TestMainModuleOptions:
             sys, "argv", ["wikifix", "--ids", "issn", "-i", str(inp), "-o", str(out)]
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        assert "title = Test" in result
 
-    def test_workers_option(self, tmp_path):
+    def test_workers_option(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -319,9 +408,11 @@ class TestMainModuleOptions:
             sys, "argv", ["wikifix", "--workers", "2", "-i", str(inp), "-o", str(out)]
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        assert "title = Test" in result
 
-    def test_no_cache_with_file(self, tmp_path):
+    def test_no_cache_with_file(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
@@ -329,20 +420,37 @@ class TestMainModuleOptions:
             sys, "argv", ["wikifix", "--no-cache", "-i", str(inp), "-o", str(out)]
         ):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        assert "title = Test" in result
 
-    def test_cache_dir_option(self, tmp_path):
+    def test_cache_dir_option(self, tmp_path, no_network):
         inp = tmp_path / "in.txt"
         out = tmp_path / "out.txt"
         cache = tmp_path / "mycache"
         inp.write_text("{{cite journal |title=Test}}", encoding="utf-8")
+        captured = {}
+
+        real_from_env = None
+        import wikifix.config as config_mod
+
+        real_from_env = config_mod.ApiConfig.from_env
+
+        def spy_from_env(env=None, **overrides):
+            captured.update(overrides)
+            return real_from_env(env, **overrides)
+
         with patch.object(
             sys,
             "argv",
             ["wikifix", "--cache-dir", str(cache), "-i", str(inp), "-o", str(out)],
-        ):
+        ), patch.object(config_mod.ApiConfig, "from_env", spy_from_env):
             main()
-        assert out.exists()
+        result = out.read_text(encoding="utf-8")
+        assert "{{cite journal" in result
+        assert "title = Test" in result
+        # --cache-dir flowed through to the ApiConfig
+        assert captured.get("cache_dir") == str(cache)
 
     def test_output_cannot_be_written(self, tmp_path, caplog):
         inp = tmp_path / "in.txt"

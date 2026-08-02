@@ -99,8 +99,10 @@ class TestPipelineApplyRenames:
     def test_rename_swap_values(self):
         body = " | a = 1 | b = 2"
         result = CitationPipeline._apply_renames(body, {"a": "b"})
-        assert "a" not in result.split("|")[0]
-        assert "b = 1" in result or "b = 2" in result
+        # a→b rename: a's value moves to b, old b's value moves to a (swap)
+        assert "b = 1" in result
+        assert "a = 2" in result
+        assert result.count("|") == 2  # both params preserved
 
     def test_no_renames(self):
         body = " | title = Test"
@@ -588,6 +590,23 @@ class TestPipelineSequence:
             encoding="utf-8",
         )
         pipeline = CitationPipeline(modules=[], ref_names=True)
+        pipeline.process_file(inp, out)
+        result = out.read_text(encoding="utf-8")
+        # TS parity: existing explicit names are preserved unless
+        # rename_ref_names is requested.
+        assert 'name="Smith"' in result
+        assert 'name="Smith2024"' not in result
+
+    def test_global_ref_renames_with_rename_ref_names(self, tmp_path):
+        inp = tmp_path / "in.txt"
+        out = tmp_path / "out.txt"
+        inp.write_text(
+            '<ref name="Smith">{{cite journal |last=Smith |year=2024 |title=Test}}</ref>',  # noqa: E501
+            encoding="utf-8",
+        )
+        pipeline = CitationPipeline(
+            modules=[], ref_names=True, rename_ref_names=True
+        )
         pipeline.process_file(inp, out)
         result = out.read_text(encoding="utf-8")
         assert 'name="Smith2024"' in result
