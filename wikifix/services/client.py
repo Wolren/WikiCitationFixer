@@ -9,6 +9,7 @@ from wikifix.services.ncbi import NcbiMixin
 from wikifix.services.openalex import OpenAlexMixin
 from wikifix.services.openlibrary import OpenLibraryMixin
 from wikifix.services.semantic_scholar import SemanticScholarMixin
+from wikifix.services.unpaywall import UnpaywallMixin
 from wikifix.services.wayback import WaybackMixin
 
 
@@ -21,6 +22,7 @@ class ApiClient(
     WaybackMixin,
     OpenAlexMixin,
     DataCiteMixin,
+    UnpaywallMixin,
     SemanticScholarMixin,
     ApiClientCore,
 ):

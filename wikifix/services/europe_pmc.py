@@ -20,9 +20,8 @@ class EuropePmcMixin:
     ) -> dict[str, Any] | None:
         doi = self.clean_doi(doi)
         cache_key = ResponseCache.make_key("europepmc", "by_doi", doi)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        if self._cached_present(cache_key):
+            return cast(dict[str, Any], self._cached_get(cache_key))
         self._rate_limit("europepmc", self.config.europepmc_delay)
         try:
             resp = self._session.get(
@@ -37,15 +36,15 @@ class EuropePmcMixin:
                 return cast(dict[str, Any] | None, val)
         except Exception as e:
             log.warning("  Europe PMC fetch failed for DOI %s: %s", doi, e)
+        self._cached_set_negative(cache_key)
         return None
 
     def pmid_to_metadata_europepmc(
         self: _ApiClientCoreProtocol, pmid: str
     ) -> dict[str, Any] | None:
         cache_key = ResponseCache.make_key("europepmc", "by_pmid", pmid)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        if self._cached_present(cache_key):
+            return cast(dict[str, Any], self._cached_get(cache_key))
         self._rate_limit("europepmc", self.config.europepmc_delay)
         try:
             resp = self._session.get(
@@ -64,4 +63,5 @@ class EuropePmcMixin:
                 return cast(dict[str, Any] | None, val)
         except Exception as e:
             log.warning("  Europe PMC fetch failed for PMID %s: %s", pmid, e)
+        self._cached_set_negative(cache_key)
         return None

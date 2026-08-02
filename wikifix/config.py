@@ -31,6 +31,7 @@ class ApiConfig:
     semantic_scholar_delay: float = 0.5
     openalex_delay: float = 0.1
     datacite_delay: float = 0.1
+    unpaywall_delay: float = 0.1
     europepmc_delay: float = 0.1
     arxiv_delay: float = 0.1
     openlibrary_delay: float = 0.2

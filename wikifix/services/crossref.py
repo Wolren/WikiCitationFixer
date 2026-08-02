@@ -18,9 +18,8 @@ class CrossRefMixin:
     def fetch_crossref(self: _ApiClientCoreProtocol, doi: str) -> dict[str, Any] | None:
         doi = self.clean_doi(doi)
         cache_key = ResponseCache.make_key("crossref", "work", doi)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        if self._cached_present(cache_key):
+            return cast(dict[str, Any], self._cached_get(cache_key))
         self._rate_limit("crossref", self.config.crossref_delay)
         try:
             resp = self._session.get(
@@ -32,6 +31,7 @@ class CrossRefMixin:
                 return cast(dict[str, Any], msg)
         except Exception as e:
             log.warning("  CrossRef fetch failed for DOI %s: %s", doi, e)
+        self._cached_set_negative(cache_key)
         return None
 
     def doi_to_issn(self: _ApiClientCoreProtocol, doi: str) -> str | None:
@@ -62,9 +62,8 @@ class CrossRefMixin:
         cache_key = ResponseCache.make_key(
             "crossref", "title_search", title.strip().lower()
         )
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(str, cached)
+        if self._cached_present(cache_key):
+            return cast(str, self._cached_get(cache_key))
         self._rate_limit("crossref", self.config.crossref_delay)
         try:
             resp = self._session.get(
@@ -80,4 +79,5 @@ class CrossRefMixin:
                     return cast(str | None, doi)
         except Exception as e:
             log.warning("  Title search failed for %s: %s", title, e)
+        self._cached_set_negative(cache_key)
         return None

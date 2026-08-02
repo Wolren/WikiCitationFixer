@@ -24,6 +24,32 @@ from wikifix.services import ApiClient
 log = get_logger()
 
 
+_NO_WRAP_SECTION_RE = re.compile(
+    r"^==\s*(?:See also|Further reading|External links|Bibliography|"
+    r"References|Sources|Works cited)\s*==\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+_ALL_SECTION_RE = re.compile(r"^==\s*(.+?)\s*==\s*$", re.MULTILINE)
+
+
+def _in_no_wrap_section(text: str, pos: int) -> bool:
+    """True when *pos* lies inside a reference-list-ish section.
+
+    TS parity: bare citations in See also / Further reading / External
+    links / Bibliography / References / Sources / Works cited sections are
+    never wrapped in <ref> tags. The *last* heading before *pos* decides.
+    """
+    last_heading = None
+    for m in _ALL_SECTION_RE.finditer(text):
+        if m.start() > pos:
+            break
+        last_heading = m
+    if last_heading is None:
+        return False
+    return _NO_WRAP_SECTION_RE.match(last_heading.group(0)) is not None
+
+
 _STOPWORDS = frozenset(
     {
         "a",
@@ -89,6 +115,9 @@ class CitationPipeline:
         strip_issn: bool = False,
         spacing_style: str = "standard",
         diff: bool = False,
+        skip_org_authors: bool = False,
+        upgrade_https: bool = True,
+        rename_ref_names: bool = False,
     ):
         """Runs a sequence of modules over all cite templates in a file.
 
@@ -131,6 +160,9 @@ class CitationPipeline:
         self.strip_issn = strip_issn
         self.spacing_style = spacing_style
         self.diff = diff
+        self.skip_org_authors = skip_org_authors
+        self.upgrade_https = upgrade_https
+        self.rename_ref_names = rename_ref_names
 
     # ------------------------------------------------------------------
     # Public API
@@ -260,10 +292,15 @@ class CitationPipeline:
                 if not ref_tag:
                     continue
                 if existing_name is not None and not existing_name.startswith(":"):
-                    name = CitationPipeline._extract_first_author(result.body)
-                    year = CitationPipeline._extract_ref_year(result.body)
-                    if not (name and year and existing_name == name):
+                    # TS parity: an existing explicit name is preserved unless
+                    # rename_ref_names is requested.
+                    if not self.rename_ref_names:
                         continue
+                # TS parity: never wrap bare citations in reference-list-ish
+                # sections (See also / Further reading / External links /
+                # Bibliography / References / Sources / Works cited).
+                if _in_no_wrap_section(text, pos):
+                    continue
                 name = CitationPipeline._extract_first_author(result.body)
                 year = CitationPipeline._extract_ref_year(result.body)
                 if name and year:
@@ -349,6 +386,8 @@ class CitationPipeline:
                 "create_archive": self.create_archive,
                 "strip_issn": self.strip_issn,
                 "spacing_style": getattr(self, "spacing_style", "standard"),
+                "skip_org_authors": self.skip_org_authors,
+                "upgrade_https": self.upgrade_https,
             }
             overall_changes: dict[str, bool] = {}
             all_renames: dict[str, str] = {}

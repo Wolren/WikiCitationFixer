@@ -44,16 +44,32 @@ class ResponseCache:
     # Public API
     # ------------------------------------------------------------------
 
+    _NEGATIVE_TTL = 30 * 60  # 30 minutes (TS NULL_CACHE_TTL_MS parity)
+
     def get(self, key: str) -> Any | None:
         """Return cached value, or None if missing / expired."""
         try:
-            return self._cache.get(key)
+            val = self._cache.get(key)
+            if val is not None and isinstance(val, dict) and val.get("__null__"):
+                return None
+            return val
         except Exception:
             return None
 
-    def set(self, key: str, value: Any) -> None:
-        """Store *value* with the configured TTL."""
-        self._cache.set(key, value, expire=self._ttl)
+    def set(self, key: str, value: Any, ttl: int | None = None) -> None:
+        """Store *value* with the configured TTL (or *ttl* seconds)."""
+        self._cache.set(key, value, expire=ttl if ttl is not None else self._ttl)
+
+    def set_negative(self, key: str) -> None:
+        """Cache a failed/empty lookup for a short time (TS negative caching)."""
+        self._cache.set(key, {"__null__": True}, expire=self._NEGATIVE_TTL)
+
+    def contains(self, key: str) -> bool:
+        """True when *key* exists in the cache (positive or negative)."""
+        try:
+            return key in self._cache
+        except Exception:
+            return False
 
     def clear(self) -> None:
         """Wipe the entire cache."""

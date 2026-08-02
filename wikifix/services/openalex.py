@@ -20,9 +20,8 @@ class OpenAlexMixin:
     ) -> list[tuple[str, str]]:
         doi = self.clean_doi(doi)
         cache_key = ResponseCache.make_key("openalex", "authors", doi)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(list[tuple[str, str]], cached)
+        if self._cached_present(cache_key):
+            return cast(list[tuple[str, str]], self._cached_get(cache_key))
         self._rate_limit("openalex", self.config.openalex_delay)
         try:
             resp = self._session.get(
@@ -51,14 +50,14 @@ class OpenAlexMixin:
                 return result
         except Exception as e:
             log.warning("  OpenAlex fetch failed for DOI %s: %s", doi, e)
+        self._cached_set_negative(cache_key)
         return []
 
     def doi_to_qid(self: _ApiClientCoreProtocol, doi: str) -> str | None:
         doi = self.clean_doi(doi)
         cache_key = ResponseCache.make_key("openalex", "qid", doi)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(str, cached)
+        if self._cached_present(cache_key):
+            return cast(str, self._cached_get(cache_key))
         self._rate_limit("openalex", self.config.openalex_delay)
         try:
             resp = self._session.get(
@@ -74,4 +73,5 @@ class OpenAlexMixin:
                     return qid
         except Exception as e:
             log.warning("  QID fetch failed for DOI %s: %s", doi, e)
+        self._cached_set_negative(cache_key)
         return None

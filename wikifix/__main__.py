@@ -130,6 +130,25 @@ def _add_author_group(p: argparse.ArgumentParser) -> None:
         default="standard",
         help="Spacing format: 'standard' (| param = value) or 'compact' (|param=value)",
     )
+    g.add_argument(
+        "--skip-org-authors",
+        action="store_true",
+        help="Skip organization authors (prefix-matched) when converting to vauthors",
+    )
+    g.add_argument(
+        "--no-upgrade-https",
+        action="store_true",
+        help="Disable http:// → https:// upgrade for known HTTPS-capable domains",
+    )
+    g.add_argument(
+        "--sfn-page-conflict",
+        choices=["rp", "both", "cite"],
+        default="rp",
+        help=(
+            "SFN page conflict resolution: 'rp' (default, rp pages win), "
+            "'both' (merge), 'cite' (cite's internal pages win)"
+        ),
+    )
 
 
 def _add_id_group(p: argparse.ArgumentParser) -> None:
@@ -312,8 +331,9 @@ def main() -> None:
 
     # Resolve modules
     extra = []
-    if args.bare:
-        args.modules = ""  # clear defaults, start from empty
+    if args.bare and args.modules == "expand,authors,dates,ids,spacing,archive":
+        # --bare with no explicit --modules: clear defaults, start from empty
+        args.modules = ""
     if args.sort:
         extra.append("sort")
     if args.dedup:
@@ -379,6 +399,8 @@ def main() -> None:
         strip_issn=args.strip_issn,
         spacing_style=args.spacing_style,
         diff=args.diff,
+        skip_org_authors=args.skip_org_authors,
+        upgrade_https=not args.no_upgrade_https,
     )
 
     infile = Path(args.input)
@@ -410,7 +432,7 @@ def main() -> None:
             log.info("")
             log.info("Converting inline citations to {{sfn}}...")
             text = outfile.read_text(encoding="utf-8")
-            text = _convert_to_sfn(text)
+            text = _convert_to_sfn(text, page_conflict=args.sfn_page_conflict)
             outfile.write_text(text, encoding="utf-8")
         log.info("")
         log.info("+ Output saved to: %s", outfile)

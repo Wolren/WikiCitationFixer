@@ -9,6 +9,14 @@ The direction is controlled by the ``author_style`` context key:
     ``"normal"`` (default) → expand vauthors into last/first pairs
     ``"vancouver"``        → collapse last/first into a single vauthors field
 
+Mirrors the TS ``src/lib/authors.ts`` utilities for cross-implementation parity:
+    - ORG_PREFIXES detection (organizations are kept out of vauthors conversion)
+    - Multi-word surname parsing (walks backwards from the end for initials)
+    - Bracket-aware vauthors extraction/removal (respects [[links]] and {{templates}})
+    - collapseInitials (run-together initials like "CA", "JT")
+    - skipOrgAuthors option for Normal → Vancouver
+    - enrichLastfirst only replaces when the abbreviated given name is ≤ 3 chars
+
 Diagnostic-only checks (flag issues without modifying):
     - Multiple names in a single |lastN=|firstN= field
     - Numeric author names (OCLC import artifacts)
@@ -29,7 +37,7 @@ log = get_logger()
 
 def _param_re(name: str) -> str:
     """Return regex for ``| name = value`` with optional whitespace."""
-    return rf"\|\s*{name}\s*=\s*([^\|}}]+)"
+    return r"\|\s*" + re.escape(name) + r"\s*=\s*([^\|}]+)"
 
 
 # Generic/placeholder names that should be flagged
@@ -56,6 +64,169 @@ _GENERIC_NAMES = {
 # Separators that indicate multiple names crammed into one field
 _MULTI_NAME_SEP = re.compile(r";\s*|\s+and\s+|\s*&\s*")
 
+# Prefixes indicating an organization rather than a person name in vauthors.
+# Mirrors TS src/lib/authors.ts ORG_PREFIXES.
+_ORG_PREFIXES = [
+    # Government / intergovernmental
+    "united states ", "u.s. ", "us ", "federal ", "national ", "government of ",
+    "department of ", "office of ", "bureau of ", "ministry of ", "agency for ",
+    "administration of ", "authority of ", "board of ", "commission of ",
+    "committee on ", "council of ", "panel on ", "task force on ",
+    "centers for ", "centre for ", "institute of ", "institute for ",
+    "national institute of ", "national institutes of ", "national academy of ",
+    "national research ", "national science ", "national health ",
+    "european ", "european union ", "european commission ", "european parliament ",
+    "european court of ", "european agency for ",
+    "royal ", "her majesty's ",
+    # International
+    "united nations ", "world health ", "world bank ",
+    "world trade ", "world meteorological ", "world intellectual property ",
+    "world food ", "world economic ", "world customs ",
+    "international ", "international labour ",
+    "international monetary ", "international criminal ",
+    "international atomic energy ", "international civil aviation ",
+    "international maritime ", "international organization for ",
+    "international organisation for ", "organisation for economic ",
+    "organization for economic ", "north atlantic treaty ",
+    # Professional associations & societies
+    "american ", "british ", "canadian ", "australian ", "german ",
+    "french ", "japanese ", "chinese ", "russian ", "indian ", "dutch ",
+    "swiss ", "swedish ", "norwegian ", "danish ", "finnish ",
+    "association for ", "association of ", "society for ", "society of ",
+    "academy of ", "college of ", "school of ", "faculty of ",
+    "federation of ", "confederation of ", "union of ",
+    "council for ", "council of ",
+    "institution of ", "institution for ",
+    "royal society ", "royal college ", "royal academy ",
+    "american society of ", "american academy of ", "american association of ",
+    "american college of ", "american institute of ",
+    "british society of ", "british academy of ", "british association of ",
+    "british institute of ", "british college of ",
+    "canadian society of ", "canadian academy of ",
+    "european society of ", "european academy of ",
+    "international society of ", "international academy of ",
+    "international association of ", "international federation of ",
+    "world federation of ", "world association of ",
+    # Universities & research
+    "university of ", "université de ", "universität ",
+    "università ", "universidad de ", "universidade de ",
+    "university college ", "university hospital ",
+    "institute of technology ", "institute for ",
+    "school of medicine ", "school of public ",
+    "college of medicine ", "college of physicians ",
+    "harvard ", "stanford ", "yale ", "oxford ", "cambridge ",
+    "massachusetts institute of ", "california institute of ",
+    "johns hopkins ", "mayo clinic ", "cleveland clinic ",
+    # Hospitals & medical
+    "hospital of ", "general hospital ", "university hospital ",
+    "children's hospital ", "national hospital ",
+    "st. ", "st ", "saint ",
+    # Corporations (common in patents & pharma)
+    "microsoft ", "google ", "ibm ", "apple ", "amazon ",
+    "pfizer ", "novartis ", "roche ", "merck ", "johnson & johnson ",
+    "bayer ", "sanofi ", "glaxo ", "astrazeneca ",
+    # Generic organizational
+    "committee for ", "commission for ", "commission on ",
+    "conference of ", "congress of ", "assembly of ",
+    "program on ", "programme on ", "project on ",
+    "working group on ", "ad hoc ",
+    "consortium for ", "consortium of ",
+    "foundation for ", "fund for ",
+    "group of ", "network of ", "coalition for ",
+    "taskforce on ", "task force on ",
+    "australian ", "new zealand ", "south african ",
+    "deutsche ", "schweizer ", "suisse ", "nederlandse ",
+]
+
+
+def _escape_re(s: str) -> str:
+    """Escape a string for use in a regex (mirrors TS escapeRe)."""
+    return re.escape(s)
+
+
+def _is_org_name(name: str) -> bool:
+    """True when *name* starts with an organization prefix (case-insensitive)."""
+    lower = name.strip().lower()
+    return any(lower.startswith(pre) for pre in _ORG_PREFIXES)
+
+
+def _bracket_aware_value(body: str, start: int) -> str:
+    """Extract a param value from *start*, respecting [[brackets]] and {{templates}}."""
+    val = ""
+    depth = 0
+    i = start
+    while i < len(body):
+        ch = body[i]
+        nxt = body[i + 1] if i + 1 < len(body) else ""
+        if ch == "{" and nxt == "{":
+            depth += 1
+            val += "{{"
+            i += 2
+            continue
+        if ch == "}" and nxt == "}":
+            if depth == 0:
+                break
+            depth -= 1
+            val += "}}"
+            i += 2
+            continue
+        if ch == "[" and nxt == "[":
+            depth += 1
+            val += "[["
+            i += 2
+            continue
+        if ch == "]" and nxt == "]":
+            depth -= 1
+            val += "]]"
+            i += 2
+            continue
+        if ch == "|" and depth == 0:
+            break
+        val += ch
+        i += 1
+    return val
+
+
+def _extract_bracket_aware(body: str, param: str) -> str | None:
+    """Extract a param value from body, respecting brackets — mirrors TS."""
+    m = re.search(r"\|\s*" + _escape_re(param) + r"\s*=\s*", body, re.IGNORECASE)
+    if not m:
+        return None
+    val = _bracket_aware_value(body, m.end()).strip()
+    return val or None
+
+
+def _remove_bracket_aware(body: str, param: str) -> str:
+    """Bracket-aware removal of a param from body — mirrors TS removeBracketAware."""
+    m = re.search(r"\|\s*" + _escape_re(param) + r"\s*=\s*", body, re.IGNORECASE)
+    if not m:
+        return body
+    end = m.end()
+    depth = 0
+    i = end
+    while i < len(body):
+        ch = body[i]
+        nxt = body[i + 1] if i + 1 < len(body) else ""
+        if ch == "{" and nxt == "{":
+            depth += 1
+            i += 2
+        elif ch == "}" and nxt == "}":
+            depth -= 1
+            i += 2
+        elif ch == "[" and nxt == "[":
+            depth += 1
+            i += 2
+        elif ch == "]" and nxt == "]":
+            depth -= 1
+            i += 2
+        elif ch == "|" and depth == 0:
+            end = i
+            break
+        else:
+            end = i + 1
+            i += 1
+    return body[: m.start()] + body[end:]
+
 
 class AuthorModule(CitationModule):
     """Convert between Vancouver and normal author styles."""
@@ -80,23 +251,47 @@ class AuthorModule(CitationModule):
         )
 
     @staticmethod
-    def _parse_vauthors(vauthors: str) -> list[tuple[str, str]]:
+    def parse_vauthors(vauthors: str) -> list[tuple[str, str]]:
         """Parse a vauthors string into (last, initials) pairs.
 
-        Handles "Smith JA, Doe JB, et al" → [("Smith", "JA"), ("Doe", "JB")]
+        Mirrors TS parseVauthors:
+        - Organizations (prefix match) are returned as (name, "").
+        - Multi-word surnames: walks backwards from the end; trailing
+          uppercase words (1-4 chars) are initials, everything before
+          them is the surname.
+        - ``et al`` parts are skipped.
         """
-        authors = []
+        if not vauthors or not vauthors.strip():
+            return []
+        pairs: list[tuple[str, str]] = []
         for part in vauthors.split(","):
             part = part.strip()
-            if not part or part.lower() in ("et al", "etal"):
+            if not part or re.match(r"^et\s+al", part, re.IGNORECASE):
                 continue
-            tokens = part.strip().split()
-            if not tokens:
+            if _is_org_name(part):
+                pairs.append((part, ""))
                 continue
-            last = tokens[0]
-            initials = "".join(t for t in tokens[1:] if t.isupper() and t.isalpha())
-            authors.append((last, initials))
-        return authors
+            # Walk backwards from end: trailing uppercase words are initials
+            tokens = part.split(" ")
+            split_at = -1
+            for i in range(len(tokens) - 1, 0, -1):
+                candidate = tokens[i].replace(".", "")
+                if re.fullmatch(r"[A-Z]{1,4}", candidate):
+                    split_at = i
+                else:
+                    break
+            if split_at == -1:
+                pairs.append((part, ""))
+                continue
+            last = " ".join(tokens[:split_at]).strip()
+            initials = " ".join(tokens[split_at:]).strip()
+            pairs.append((last, initials))
+        return pairs
+
+    @staticmethod
+    def _parse_vauthors(vauthors: str) -> list[tuple[str, str]]:
+        """Alias of :meth:`parse_vauthors` (kept for back-compat)."""
+        return AuthorModule.parse_vauthors(vauthors)
 
     @staticmethod
     def _vauthors_to_lastfirst(
@@ -106,50 +301,46 @@ class AuthorModule(CitationModule):
     ) -> str:
         """Replace |vauthors=... with |lastN=/|firstN= pairs.
 
+        Mirrors TS vauthorsToLastfirst:
+        - Bracket-aware extraction/removal of the vauthors param.
+        - Full given names are only used when longer than the parsed initials.
+        - Trailing periods are stripped from last/first values.
+
         Args:
             full_names: List of (family, given) from CrossRef to use full given
                 names instead of parsed initials.
             max_authors: Cap the number of author pairs output (0 = unlimited).
         """
-        m = AuthorModule._VAUTHORS_RE.search(text)
-        if not m:
+        vauthors_val = _extract_bracket_aware(text, "vauthors")
+        if not vauthors_val:
             return text
-        vauthors_str = m.group(1).strip()
-        pairs = AuthorModule._parse_vauthors(vauthors_str)
+        pairs = AuthorModule.parse_vauthors(vauthors_val)
         if not pairs:
             return text
 
-        # Substitute full names from CrossRef where available (positional match)
-        if full_names:
-            resolved = []
-            for i, (ln, fn) in enumerate(pairs):
-                if i < len(full_names) and AuthorModule._normalize_name(
-                    full_names[i][0]
-                ) == AuthorModule._normalize_name(ln):
-                    resolved.append((full_names[i][0], full_names[i][1]))
-                else:
-                    resolved.append((ln, fn))
-            pairs = resolved
+        result = _remove_bracket_aware(text, "vauthors")
+        limited = max_authors > 0 and len(pairs) > max_authors
+        count = max_authors if limited else len(pairs)
 
-        # Apply max_authors limit
-        truncated = max_authors > 0 and len(pairs) > max_authors
-        if truncated:
-            pairs = pairs[:max_authors]
-
-        text = AuthorModule._VAUTHORS_RE.sub("", text)
-        text = text.strip().strip("|").strip()
-        parts = []
-        for i, (ln, fn) in enumerate(pairs, 1):
-            lk = "last" if i == 1 else f"last{i}"
-            fk = "first" if i == 1 else f"first{i}"
-            parts.append(f"{lk}={ln}")
-            if fn:
-                parts.append(f"{fk}={fn}")
-
-        author_block = "|".join(parts)
-        if truncated:
-            author_block += "|display-authors=etal"
-        return f"|{author_block} |{text}" if text else f"|{author_block}"
+        for i in range(count):
+            suffix = "" if i == 0 else str(i + 1)
+            ln, fn = pairs[i]
+            first_val = fn
+            if full_names:
+                for full_last, full_given in full_names:
+                    if (
+                        AuthorModule._normalize_name(full_last)
+                        == AuthorModule._normalize_name(ln)
+                        and len(full_given) > len(first_val)
+                    ):
+                        first_val = full_given
+                        break
+            last_val = re.sub(r"\.$", "", ln)
+            first_val = re.sub(r"\.+$", "", first_val)
+            result += f"|last{suffix}={last_val} |first{suffix}={first_val}"
+        if limited:
+            result += " |display-authors=etal"
+        return result
 
     # ------------------------------------------------------------------
     #  Normal → Vancouver helpers
@@ -165,43 +356,112 @@ class AuthorModule(CitationModule):
         )[:2]
 
     @staticmethod
-    def _lastfirst_to_vauthors(text: str, max_authors: int = 6) -> str:
-        """Replace |last=/|first= pairs with |vauthors=..."""
+    def collapse_initials(first: str) -> str:
+        """Collapse a given name into at most two uppercase initials.
+
+        Mirrors TS collapseInitials:
+        - Word-boundary initials: "J. A." → "JA", "John Arthur" → "JA"
+        - Run-together initials: "CA" / "JT" (2-3 letters) → kept uppercase
+        - Fallback: first character uppercased.
+        """
+        if not first:
+            return ""
+        matches = re.findall(r"\b[A-Z](?:\.|\b)", first)
+        if matches:
+            return "".join(m[0].upper() for m in matches)[:2]
+        clean = first.replace(".", "")
+        if re.fullmatch(r"[A-Za-z]{2,3}", clean):
+            return clean[:2].upper()
+        return first[0].upper()
+
+    @staticmethod
+    def _get_last_first_pairs(body: str) -> list[tuple[str, str, int]]:
+        """Collect (last, first, index) pairs for any |lastN=|firstN= fields.
+
+        Mirrors TS getLastFirstPairs: any index (1-∞), sorted by index.
+        """
+        last_re = re.compile(
+            r"\|\s*(?:last(\d*))\s*=\s*([^|]+?)(?=\s*(?:\||$))", re.IGNORECASE
+        )
+        first_re = re.compile(
+            r"\|\s*(?:first(\d*))\s*=\s*([^|]+?)(?=\s*(?:\||$))", re.IGNORECASE
+        )
+        last_matches: dict[str, str] = {}
+        first_matches: dict[str, str] = {}
+        for m in last_re.finditer(body):
+            idx = m.group(1) or "1"
+            last_matches[idx] = m.group(2).strip()
+        for m in first_re.finditer(body):
+            idx = m.group(1) or "1"
+            first_matches[idx] = m.group(2).strip()
+        all_indices = set(last_matches) | set(first_matches)
+        pairs: list[tuple[str, str, int]] = []
+        for idx in all_indices:
+            last = last_matches.get(idx)
+            if last is None:
+                continue
+            first = first_matches.get(idx, "")
+            pairs.append((last, first, int(idx)))
+        pairs.sort(key=lambda p: p[2])
+        return pairs
+
+    @staticmethod
+    def _lastfirst_to_vauthors(
+        text: str, max_authors: int = 6, skip_org_authors: bool = False
+    ) -> str:
+        """Replace |last=/|first= pairs with |vauthors=... — mirrors TS.
+
+        Args:
+            max_authors: Cap the number of author pairs output (0 = unlimited).
+            skip_org_authors: When True, organization authors (prefix-matched)
+                are kept in the body and NOT converted to vauthors.
+        """
         if re.search(r"\|\s*vauthors\s*=", text):
             return text
 
-        authors: list[tuple[str, str]] = []
-        for i in range(1, 13):
-            lk = f"last{i}"
-            fk = f"first{i}"
-            lm = re.search(_param_re(lk), text) or (
-                re.search(_param_re("last"), text) if i == 1 else None
-            )
-            fm = re.search(_param_re(fk), text) or (
-                re.search(_param_re("first"), text) if i == 1 else None
-            )
-            if lm:
-                authors.append((lm.group(1).strip(), fm.group(1).strip() if fm else ""))
-        if not authors:
+        pairs = AuthorModule._get_last_first_pairs(text)
+        if not pairs:
             return text
 
-        limit = max_authors if max_authors > 0 else len(authors)
-        formatted = [
-            f"{ln} {AuthorModule.extract_initials(fn)}"
-            if AuthorModule.extract_initials(fn)
-            else ln
-            for ln, fn in authors[:limit]
-        ]
-        vauthors = ", ".join(formatted) + (", et al" if len(authors) > limit else "")
+        # Determine which pairs to convert (optionally skip orgs)
+        to_convert: list[tuple[str, str, int]] = []
+        for p in pairs:
+            if skip_org_authors and _is_org_name(p[0]):
+                continue
+            to_convert.append(p)
+        if not to_convert:
+            return text
 
-        for i in range(1, 13):
-            lk = r"last\d?" if i == 1 else f"last{i}"
-            fk = r"first\d?" if i == 1 else f"first{i}"
-            text = re.sub(rf"\|\s*{lk}\s*=[^\|}}]+", "", text)
-            text = re.sub(rf"\|\s*{fk}\s*=[^\|}}]+", "", text)
-        text = re.sub(r"\|\s*\|", "|", text).strip().lstrip("|")
+        body = text
+        for last, _, idx in to_convert:
+            suffix = "" if idx == 1 else str(idx)
+            body = re.sub(
+                r"\|\s*last" + suffix + r"\s*=\s*[^|]+?\s*(?=\||$)", "", body
+            ).strip()
+            body = re.sub(
+                r"\|\s*first" + suffix + r"\s*=\s*[^|]+?\s*(?=\||$)", "", body
+            ).strip()
+        body = re.sub(r"\s{2,}", " ", body).strip()
+        if body.endswith("|"):
+            body = body[:-1].strip()
 
-        return f"|vauthors={vauthors} |{text}" if text else f"|vauthors={vauthors}"
+        limited = max_authors > 0 and len(to_convert) > max_authors
+        used = to_convert[:max_authors] if limited else to_convert
+        vauthors_parts = []
+        for last, first, _ in used:
+            last_clean = re.sub(r"\.+$", "", last).strip()
+            last_clean = re.sub(
+                r"\b([A-Z])\s+(?=[A-Z](?:,\s*|$))", r"\1", last_clean
+            ).strip()
+            init = AuthorModule.collapse_initials(first)
+            vauthors_parts.append(f"{last_clean} {init}" if init else last_clean)
+        vauthors = ", ".join(vauthors_parts)
+
+        body = body.rstrip()
+        body += f" |vauthors={vauthors}"
+        if limited:
+            body += ", et al"
+        return body
 
     # ------------------------------------------------------------------
     #  Process
@@ -211,41 +471,43 @@ class AuthorModule(CitationModule):
     def _enrich_lastfirst(
         text: str, full_names: list[tuple[str, str]], max_authors: int = 6
     ) -> str:
-        """Replace abbreviated first names with full names from external sources."""
-        pairs = []
-        for i in range(1, 13):
-            lm = re.search(_param_re(f"last{i}"), text)
-            lm = lm or (re.search(_param_re("last"), text) if i == 1 else None)
-            if not lm:
-                break
-            fm = re.search(_param_re(f"first{i}"), text)
-            fm = fm or (re.search(_param_re("first"), text) if i == 1 else None)
-            pairs.append(
-                (
-                    lm.group(1).strip(),
-                    fm.group(1).strip() if fm else "",
-                    f"last{i}",
-                    f"first{i}",
-                )
-            )
+        """Replace abbreviated first names with full names from external sources.
 
-        limit = max_authors if max_authors > 0 else len(pairs)
-        updated = False
-        for i, (ln, fn, lk, fk) in enumerate(pairs):
-            if i >= limit:
-                break
-            if i < len(full_names) and AuthorModule._normalize_name(
-                full_names[i][0]
-            ) == AuthorModule._normalize_name(ln):
-                full_given = full_names[i][1].strip()
-                if full_given and len(full_given) > len(fn):
-                    text = re.sub(
-                        _param_re(fk),
-                        lambda m: f"| {fk} = {full_given}",
-                        text,
-                    )
-                    updated = True
-        return text if updated else text
+        Mirrors TS enrichLastfirst: only replaces when the existing given name
+        is ≤ 3 characters (an abbreviation) and the full name is longer.
+        """
+        result = text
+        for i in range(1, 11):
+            suffix = str(i)
+            first_re = re.compile(
+                r"\|\s*first" + suffix + r"\s*=\s*([^|]+?)(?=\s*(?:\||$))",
+                re.IGNORECASE,
+            )
+            last_re = re.compile(
+                r"\|\s*last" + suffix + r"\s*=\s*([^|]+?)(?=\s*(?:\||$))",
+                re.IGNORECASE,
+            )
+            first_match = first_re.search(result)
+            last_match = last_re.search(result)
+            if not first_match or not last_match:
+                continue
+            first_val = first_match.group(1).strip()
+            last_val = last_match.group(1).strip()
+            if len(first_val) <= 3:
+                for full_last, full_given in full_names:
+                    if (
+                        AuthorModule._normalize_name(full_last)
+                        == AuthorModule._normalize_name(last_val)
+                        and len(full_given) > len(first_val)
+                    ):
+                        start, end = first_match.span()
+                        result = (
+                            result[:start]
+                            + f"|first{suffix}={full_given}"
+                            + result[end:]
+                        )
+                        break
+        return result
 
     @staticmethod
     def _try_fetch_authors(api: Any, doi: str) -> list[tuple[str, str]]:
@@ -281,6 +543,7 @@ class AuthorModule(CitationModule):
         api = context.get("api")
         doi = context.get("doi")
         max_authors = context.get("max_authors", 6)
+        skip_org_authors = context.get("skip_org_authors", False)
 
         if style == "normal":
             has_vauthors = bool(AuthorModule._VAUTHORS_RE.search(text))
@@ -290,8 +553,8 @@ class AuthorModule(CitationModule):
                 for i in range(1, 13):
                     lk = r"last\d?" if i == 1 else f"last{i}"
                     fk = r"first\d?" if i == 1 else f"first{i}"
-                    text = re.sub(rf"\|\s*{lk}\s*=[^\|}}]+", "", text)
-                    text = re.sub(rf"\|\s*{fk}\s*=[^\|}}]+", "", text)
+                    text = re.sub(r"\|\s*" + lk + r"\s*=[^\|}]+", "", text)
+                    text = re.sub(r"\|\s*" + fk + r"\s*=[^\|}]+", "", text)
                 text = re.sub(r"\|\s*\|", "|", text).strip()
                 # Vancouver → normal
                 full_names = None
@@ -322,11 +585,15 @@ class AuthorModule(CitationModule):
                 for i in range(1, 13):
                     lk = r"last\d?" if i == 1 else f"last{i}"
                     fk = r"first\d?" if i == 1 else f"first{i}"
-                    text = re.sub(rf"\|\s*{lk}\s*=[^\|}}]+", "", text)
-                    text = re.sub(rf"\|\s*{fk}\s*=[^\|}}]+", "", text)
+                    text = re.sub(r"\|\s*" + lk + r"\s*=[^\|}]+", "", text)
+                    text = re.sub(r"\|\s*" + fk + r"\s*=[^\|}]+", "", text)
                 text = re.sub(r"\|\s*\|", "|", text).strip()
             else:
-                new_text = self._lastfirst_to_vauthors(text, max_authors=max_authors)
+                new_text = self._lastfirst_to_vauthors(
+                    text,
+                    max_authors=max_authors,
+                    skip_org_authors=skip_org_authors,
+                )
                 if new_text != text:
                     text = new_text
             if text != original:

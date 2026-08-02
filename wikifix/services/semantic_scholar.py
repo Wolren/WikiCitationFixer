@@ -18,9 +18,8 @@ class SemanticScholarMixin:
     def doi_to_s2cid(self: _ApiClientCoreProtocol, doi: str) -> str | None:
         doi = self.clean_doi(doi)
         cache_key = ResponseCache.make_key("semantic", "s2cid", doi)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(str, cached)
+        if self._cached_present(cache_key):
+            return cast(str, self._cached_get(cache_key))
         self._rate_limit("semantic_scholar", self.config.semantic_scholar_delay)
         headers = {}
         if self.config.semantic_scholar_api_key:
@@ -37,4 +36,5 @@ class SemanticScholarMixin:
                 return cast(str | None, val)
         except Exception as e:
             log.warning("  S2CID fetch failed for DOI %s: %s", doi, e)
+        self._cached_set_negative(cache_key)
         return None

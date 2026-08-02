@@ -21,9 +21,8 @@ class OpenLibraryMixin:
     ) -> dict[str, Any] | None:
         isbn = self.clean_isbn(isbn)
         cache_key = ResponseCache.make_key("openlibrary", "book", isbn)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        if self._cached_present(cache_key):
+            return cast(dict[str, Any], self._cached_get(cache_key))
         for attempt in range(3):
             self._rate_limit("openlibrary", self.config.openlibrary_delay)
             try:
@@ -40,10 +39,12 @@ class OpenLibraryMixin:
                     if attempt < 2:
                         time.sleep(1 * (attempt + 1))
                         continue
+                    self._cached_set_negative(cache_key)
                     return None
                 data = resp.json()
                 key = f"ISBN:{isbn}"
                 if key not in data:
+                    self._cached_set_negative(cache_key)
                     return None
                 book = data[key]
                 title = book.get("title", "")
@@ -73,4 +74,5 @@ class OpenLibraryMixin:
                     time.sleep(1 * (attempt + 1))
                     continue
                 log.warning("  Open Library fetch failed for ISBN %s: %s", isbn, e)
+        self._cached_set_negative(cache_key)
         return None

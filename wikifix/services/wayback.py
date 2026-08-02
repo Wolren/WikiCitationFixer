@@ -18,9 +18,8 @@ class WaybackMixin:
     def check_wayback(self: _ApiClientCoreProtocol, url: str) -> tuple[str, str] | None:
         url = self.clean_url(url)
         cache_key = ResponseCache.make_key("wayback", "check", url)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(tuple[str, str], cached)
+        if self._cached_present(cache_key):
+            return cast(tuple[str, str], self._cached_get(cache_key))
         self._rate_limit("wayback", self.config.wayback_delay)
         try:
             resp = self._session.get(
@@ -44,6 +43,7 @@ class WaybackMixin:
                     return (archive_url, date_str)
         except Exception as e:
             log.warning("  Wayback Machine check failed for %s: %s", url, e)
+        self._cached_set_negative(cache_key)
         return None
 
     def save_wayback(self: _ApiClientCoreProtocol, url: str) -> bool:

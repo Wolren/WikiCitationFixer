@@ -26,9 +26,8 @@ class NcbiMixin:
     def doi_to_pmid(self: _ApiClientCoreProtocol, doi: str) -> str | None:
         doi = self.clean_doi(doi)
         cache_key = ResponseCache.make_key("ncbi", "doi_to_pmid", doi)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(str, cached)
+        if self._cached_present(cache_key):
+            return cast(str, self._cached_get(cache_key))
         self._rate_limit("ncbi", self.config.ncbi_delay)
         params = self._ncbi_params(db="pubmed", term=f"{doi}[DOI]", retmode="json")
         try:
@@ -44,13 +43,13 @@ class NcbiMixin:
                 return cast(str | None, val)
         except Exception as e:
             log.warning("  PMID fetch failed for DOI %s: %s", doi, e)
+        self._cached_set_negative(cache_key)
         return None
 
     def pmid_to_pmc(self: _ApiClientCoreProtocol, pmid: str) -> str | None:
         cache_key = ResponseCache.make_key("ncbi", "pmid_to_pmc", pmid)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(str, cached)
+        if self._cached_present(cache_key):
+            return cast(str, self._cached_get(cache_key))
         self._rate_limit("ncbi", self.config.ncbi_delay)
         params = self._ncbi_params(ids=pmid, format="json")
         try:
@@ -66,6 +65,7 @@ class NcbiMixin:
                 return cast(str | None, val)
         except Exception as e:
             log.warning("  PMC fetch failed for PMID %s: %s", pmid, e)
+        self._cached_set_negative(cache_key)
         return None
 
     def doi_to_authors_pubmed(
@@ -75,9 +75,8 @@ class NcbiMixin:
         if not pmid:
             return []
         cache_key = ResponseCache.make_key("ncbi", "authors_pubmed", pmid)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(list[tuple[str, str]], cached)
+        if self._cached_present(cache_key):
+            return cast(list[tuple[str, str]], self._cached_get(cache_key))
         self._rate_limit("ncbi", self.config.ncbi_delay)
         try:
             params = self._ncbi_params(db="pubmed", id=pmid, retmode="json")
@@ -101,4 +100,5 @@ class NcbiMixin:
                 return result
         except Exception as e:
             log.warning("  PubMed author fetch failed for DOI %s: %s", doi, e)
+        self._cached_set_negative(cache_key)
         return []

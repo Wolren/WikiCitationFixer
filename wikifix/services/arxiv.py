@@ -21,9 +21,8 @@ class ArxivMixin:
     ) -> dict[str, Any] | None:
         arxiv_id = self.clean_arxiv(arxiv_id)
         cache_key = ResponseCache.make_key("arxiv", "meta", arxiv_id)
-        cached = self._cached_get(cache_key)
-        if cached is not None:
-            return cast(dict[str, Any], cached)
+        if self._cached_present(cache_key):
+            return cast(dict[str, Any], self._cached_get(cache_key))
         self._rate_limit("arxiv", self.config.arxiv_delay)
         try:
             resp = self._session.get(
@@ -38,6 +37,7 @@ class ArxivMixin:
                 }
                 entry = root.find("atom:entry", ns)
                 if entry is None:
+                    self._cached_set_negative(cache_key)
                     return None
                 title = entry.findtext("atom:title", "", ns).strip()
                 summary = entry.findtext("atom:summary", "", ns).strip()
@@ -67,4 +67,5 @@ class ArxivMixin:
                 return result
         except Exception as e:
             log.warning("  arXiv fetch failed for %s: %s", arxiv_id, e)
+        self._cached_set_negative(cache_key)
         return None

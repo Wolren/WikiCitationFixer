@@ -111,9 +111,27 @@ class ApiClientCore:
             log.debug("  [cache HIT] %s", key[:16])
         return val
 
+    def _cached_present(self, key: str) -> bool:
+        """True when *key* exists in the cache (positive or negative entry).
+
+        Mirrors the TS fetchJson semantics where a cached ``null`` is a
+        negative hit and must not re-hammer the API.
+        """
+        if self.mode == Mode.FORCE_REFRESH or not self._cache:
+            return False
+        try:
+            return self._cache.contains(key)
+        except Exception:
+            return False
+
     def _cached_set(self, key: str, value: Any) -> None:
         if self._cache:
             self._cache.set(key, value)
+
+    def _cached_set_negative(self, key: str) -> None:
+        """Cache a failed/empty lookup for the short negative TTL."""
+        if self._cache:
+            self._cache.set_negative(key)
 
     def clear_cache(self) -> None:
         if self._cache:
