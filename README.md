@@ -180,8 +180,8 @@ from wikifix import ApiConfig, CitationPipeline, Mode
 
 config = ApiConfig(
     user_agent="MyTool/1.0",
-    ncbi_delay=0.34,        # NCBI limit without a key
-    crossref_delay=0.05,    # CrossRef polite pool
+    ncbi_delay=0.34,  # NCBI limit without a key
+    crossref_delay=0.05,  # CrossRef polite pool
 )
 
 pipeline = CitationPipeline(
