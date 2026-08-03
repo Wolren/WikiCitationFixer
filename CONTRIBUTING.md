@@ -20,7 +20,7 @@ Thanks for considering contributing to WikiCitationFixer!
 
 - Python code is formatted with [Ruff](https://docs.astral.sh/ruff/)
 - Run \`ruff check .\` and \`ruff format .\` before committing
-- Keep changes focused — one PR per module or fix
+- Keep changes focused: one PR per module or fix
 
 ## Module development
 

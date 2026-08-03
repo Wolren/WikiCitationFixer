@@ -19,7 +19,7 @@ Three categories of issues remain:
 
 ---
 
-## P0 — Must Fix Before Release
+## P0 - Must Fix Before Release
 
 ### 1. No CHANGELOG.md
 v3.0.0 has no changelog. Anyone using the library has to read git log or
@@ -34,7 +34,7 @@ before the pattern was added.
 ### 3. Runtime cache DBs in git
 `cache.db` and `test_cache/cache.db` at the repo root are runtime data
 files that got committed. Should be removed from git history and added
-to `.gitignore` (they are listed — but already tracked).
+to `.gitignore` (they are listed, but already tracked).
 
 ### 4. Cache/build directories committed
 `.mypy_cache/`, `.pytest_cache/`, `.ruff_cache/` are in the repo.
@@ -53,7 +53,7 @@ status.
 
 ---
 
-## P1 — Should Fix Before Release
+## P1 - Should Fix Before Release
 
 ### 7. `from.txt` and `to.txt` in repo root
 Sample/working files checked in. These are the default I/O paths for the
@@ -79,11 +79,11 @@ These are 3+ years old and add noise. Consider moving to a dedicated
 
 ### 11. `tests/_test_therians.py` exists
 Ignored via `.gitignore` (listed) but if the file still exists on
-disk, consider removing it — it's not part of the test suite.
+disk, consider removing it; it's not part of the test suite.
 
 ---
 
-## P2 — Polish
+## P2 - Polish
 
 ### 12. `pipeline.py` is 636 lines
 CitationPipeline class is the largest file. It handles both the
@@ -95,11 +95,11 @@ If this is a breaking change, users upgrading from v2 need a migration
 note.
 
 ### 14. CI badge uses master branch but repo is `main`
-README CI badge likely links to `master` — verify against the actual
+README CI badge likely links to `master`; verify against the actual
 default branch.
 
 ### 15. Server module depends on `flask` and `flask-cors` as optional
-Good pattern — `wikifix[server]` install extra. But the server lives
+Good pattern: `wikifix[server]` install extra. But the server lives
 in the same namespace and imports at module level with a try/except
 that raises `ImportError`. Consider lazy-importing.
 

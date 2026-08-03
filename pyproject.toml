@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "wikifix"
 version = "3.0.0"
-description = "Universal Wikipedia Citation Fixer — modular pipeline for CS1/CS2 templates"
+description = "Universal Wikipedia Citation Fixer - modular pipeline for CS1/CS2 templates"
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Wolren", email = "wolrenn@outlook.com" }]
