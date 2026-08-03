@@ -26,9 +26,7 @@ class _NullApi:
 def no_network(monkeypatch):
     import wikifix.pipeline as pipeline_mod
 
-    monkeypatch.setattr(
-        pipeline_mod, "ApiClient", _NullApi, raising=True
-    )
+    monkeypatch.setattr(pipeline_mod, "ApiClient", _NullApi, raising=True)
     return _NullApi
 
 
@@ -440,11 +438,14 @@ class TestMainModuleOptions:
             captured.update(overrides)
             return real_from_env(env, **overrides)
 
-        with patch.object(
-            sys,
-            "argv",
-            ["wikifix", "--cache-dir", str(cache), "-i", str(inp), "-o", str(out)],
-        ), patch.object(config_mod.ApiConfig, "from_env", spy_from_env):
+        with (
+            patch.object(
+                sys,
+                "argv",
+                ["wikifix", "--cache-dir", str(cache), "-i", str(inp), "-o", str(out)],
+            ),
+            patch.object(config_mod.ApiConfig, "from_env", spy_from_env),
+        ):
             main()
         result = out.read_text(encoding="utf-8")
         assert "{{cite journal" in result

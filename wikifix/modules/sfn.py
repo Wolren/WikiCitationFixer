@@ -69,9 +69,7 @@ def _match_bracketed(text: str, start: int) -> int:
 
 # --- rp page markers ---
 
-_RP_OPEN_RE = re.compile(
-    r"\{\{\s*(?:rp|reference\s*page|sup)\s*\|", re.IGNORECASE
-)
+_RP_OPEN_RE = re.compile(r"\{\{\s*(?:rp|reference\s*page|sup)\s*\|", re.IGNORECASE)
 _SUP_RE = re.compile(r"<sup[^>]*>([^<]*)</sup>", re.IGNORECASE)
 _COLON_RE = re.compile(r":\s*(\d[\d\-\u2013,]*)")
 
@@ -166,6 +164,7 @@ def _extract_rp_chain(text: str, start: int) -> list[tuple[dict[str, str], int]]
 
 
 # --- cite template parsing ---
+
 
 def _parse_cite_params(cite: str) -> dict[str, str]:
     """Parse ``|name=value`` params from a cite template, bracket-aware.
@@ -286,9 +285,7 @@ def _get_year(params: dict[str, str]) -> str:
     )
 
 
-def _build_sfn_body(
-    surnames: list[str], year: str, params: dict[str, str]
-) -> str:
+def _build_sfn_body(surnames: list[str], year: str, params: dict[str, str]) -> str:
     """Build the sfn body: Surnames|Year|loc=|p=|pp=|at= (TS order)."""
     parts = [s.strip() for s in surnames if s.strip()]
     if year:
@@ -361,18 +358,10 @@ def _insert_sources_section(text: str, sources: list[str]) -> str:
             for line in existing_content.split("\n")
             if line.strip().startswith("* ")
         }
-        to_add = [
-            s for s in sources if s.lstrip("* ").strip() not in existing_set
-        ]
+        to_add = [s for s in sources if s.lstrip("* ").strip() not in existing_set]
         if not to_add:
             return text
-        return (
-            text[:section_end]
-            + "\n"
-            + "\n".join(to_add)
-            + "\n"
-            + text[section_end:]
-        )
+        return text[:section_end] + "\n" + "\n".join(to_add) + "\n" + text[section_end:]
 
     reflist = _REFLIST_HEADINGS.search(text)
     if reflist:
@@ -387,6 +376,7 @@ def _insert_sources_section(text: str, sources: list[str]) -> str:
 
 
 # --- Main converter ---
+
 
 def convert_to_sfn(text: str, page_conflict: str = "rp") -> str:
     """Convert inline cite refs with rp markers into ``{{sfn}}`` templates.

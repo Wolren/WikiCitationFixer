@@ -109,14 +109,38 @@ def _format_date_string(s: str) -> str:
 
 # ISO 639-1 codes → English names (TS LANGUAGE_MAP parity)
 _LANGUAGE_MAP = {
-    "fr": "French", "de": "German", "es": "Spanish", "it": "Italian",
-    "pt": "Portuguese", "ru": "Russian", "ja": "Japanese", "zh": "Chinese",
-    "ar": "Arabic", "nl": "Dutch", "ko": "Korean", "sv": "Swedish",
-    "no": "Norwegian", "da": "Danish", "fi": "Finnish", "pl": "Polish",
-    "tr": "Turkish", "he": "Hebrew", "th": "Thai", "cs": "Czech",
-    "hu": "Hungarian", "ro": "Romanian", "uk": "Ukrainian", "el": "Greek",
-    "id": "Indonesian", "ms": "Malay", "vi": "Vietnamese", "bn": "Bengali",
-    "ta": "Tamil", "te": "Telugu", "mr": "Marathi", "hi": "Hindi",
+    "fr": "French",
+    "de": "German",
+    "es": "Spanish",
+    "it": "Italian",
+    "pt": "Portuguese",
+    "ru": "Russian",
+    "ja": "Japanese",
+    "zh": "Chinese",
+    "ar": "Arabic",
+    "nl": "Dutch",
+    "ko": "Korean",
+    "sv": "Swedish",
+    "no": "Norwegian",
+    "da": "Danish",
+    "fi": "Finnish",
+    "pl": "Polish",
+    "tr": "Turkish",
+    "he": "Hebrew",
+    "th": "Thai",
+    "cs": "Czech",
+    "hu": "Hungarian",
+    "ro": "Romanian",
+    "uk": "Ukrainian",
+    "el": "Greek",
+    "id": "Indonesian",
+    "ms": "Malay",
+    "vi": "Vietnamese",
+    "bn": "Bengali",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "mr": "Marathi",
+    "hi": "Hindi",
 }
 
 # Wikipedia language code for the target wiki (default en)
@@ -165,8 +189,17 @@ _CROSSREF_TYPE_MAP = {
 
 # Core fields that suppress expansion when all present (TS hasAllCoreFields)
 _CORE_FIELDS = [
-    "title", "date", "journal", "author", "author1", "publisher",
-    "volume", "issue", "pages", "doi", "issn",
+    "title",
+    "date",
+    "journal",
+    "author",
+    "author1",
+    "publisher",
+    "volume",
+    "issue",
+    "pages",
+    "doi",
+    "issn",
 ]
 
 
@@ -365,8 +398,10 @@ class ExpandModule(CitationModule):
         if not has_field(text, "issue") and dc.get("issue"):
             text = add_field(text, "issue", str(dc["issue"]))
             changes["expanded-issue"] = True
-        if not has_field(text, "pages") and not has_field(text, "page") and dc.get(
-            "page"
+        if (
+            not has_field(text, "pages")
+            and not has_field(text, "page")
+            and dc.get("page")
         ):
             text = add_field(text, "pages", str(dc["page"]))
             changes["expanded-pages"] = True

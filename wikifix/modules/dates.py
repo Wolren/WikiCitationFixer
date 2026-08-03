@@ -108,8 +108,10 @@ def is_valid_calendar_date(year: int, month: int, day: int) -> bool:
 
     Mirrors TS isValidCalendarDate without importing date libraries.
     """
-    if not isinstance(year, int) or not isinstance(month, int) or not isinstance(
-        day, int
+    if (
+        not isinstance(year, int)
+        or not isinstance(month, int)
+        or not isinstance(day, int)
     ):
         return False
     if month < 1 or month > 12 or day < 1:

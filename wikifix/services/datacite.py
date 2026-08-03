@@ -95,9 +95,7 @@ class DataCiteMixin:
     Requires self._session, _rate_limit, _cached_get/set, clean_doi.
     """
 
-    def fetch_datacite(
-        self: _ApiClientCoreProtocol, doi: str
-    ) -> dict[str, Any] | None:
+    def fetch_datacite(self: _ApiClientCoreProtocol, doi: str) -> dict[str, Any] | None:
         """Return full DataCite metadata mapped to Crossref-shaped fields."""
         doi = self.clean_doi(doi)
         cache_key = ResponseCache.make_key("datacite", "metadata", doi)

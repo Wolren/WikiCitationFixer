@@ -604,9 +604,7 @@ class TestPipelineSequence:
             '<ref name="Smith">{{cite journal |last=Smith |year=2024 |title=Test}}</ref>',  # noqa: E501
             encoding="utf-8",
         )
-        pipeline = CitationPipeline(
-            modules=[], ref_names=True, rename_ref_names=True
-        )
+        pipeline = CitationPipeline(modules=[], ref_names=True, rename_ref_names=True)
         pipeline.process_file(inp, out)
         result = out.read_text(encoding="utf-8")
         assert 'name="Smith2024"' in result

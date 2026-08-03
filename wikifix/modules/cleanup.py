@@ -569,8 +569,7 @@ class CleanupModule(CitationModule):
         if len(isbn13) != 13:
             return isbn13
         return (
-            f"{isbn13[0:3]}-{isbn13[3:4]}-{isbn13[4:7]}-"
-            f"{isbn13[7:12]}-{isbn13[12:13]}"
+            f"{isbn13[0:3]}-{isbn13[3:4]}-{isbn13[4:7]}-{isbn13[7:12]}-{isbn13[12:13]}"
         )
 
     @staticmethod
@@ -760,9 +759,7 @@ class CleanupModule(CitationModule):
         # edition trailing suffix
         ed_val = get_field(text, "edition")
         if ed_val:
-            cleaned = re.sub(
-                r"\s*(?:edition|Edition|ed\.|ed|Ed\.|Ed)\s*$", "", ed_val
-            )
+            cleaned = re.sub(r"\s*(?:edition|Edition|ed\.|ed|Ed\.|Ed)\s*$", "", ed_val)
             if cleaned != ed_val:
                 text = set_field(text, "edition", cleaned)
                 changes["cleaned-edition"] = True
@@ -784,9 +781,7 @@ class CleanupModule(CitationModule):
                     changes[f"fixed-url-scheme-{field_name}"] = True
             elif upgrade_https:
                 for domain in _HTTPS_UPGRADE_DOMAINS:
-                    pattern = re.compile(
-                        "^http://" + re.escape(domain), re.IGNORECASE
-                    )
+                    pattern = re.compile("^http://" + re.escape(domain), re.IGNORECASE)
                     if pattern.match(val):
                         text = set_field(
                             text,
@@ -881,9 +876,7 @@ class CleanupModule(CitationModule):
             changes["orphan-translator-link"] = True
         if has_field(text, "series-link") and not has_field(text, "series"):
             changes["orphan-series-link"] = True
-        if has_field(text, "contributor-link") and not has_field(
-            text, "contributor"
-        ):
+        if has_field(text, "contributor-link") and not has_field(text, "contributor"):
             changes["orphan-contributor-link"] = True
         return text
 

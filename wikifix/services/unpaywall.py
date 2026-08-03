@@ -38,7 +38,7 @@ class UnpaywallMixin:
                 timeout=10,
             )
             if resp.ok:
-                data = resp.json()
+                data = cast(dict[str, Any], resp.json())
                 self._cached_set(cache_key, data)
                 return data
         except Exception as e:
