@@ -11,6 +11,7 @@ Modular pipeline that expands, formats, and cleans CS1/CS2 citations in Wikipedi
 [![Code size](https://img.shields.io/github/languages/code-size/Wolren/WikiCitationFixer)](https://github.com/Wolren/WikiCitationFixer)
 [![Last commit](https://img.shields.io/github/last-commit/Wolren/WikiCitationFixer)](https://github.com/Wolren/WikiCitationFixer/commits/master)
 [![Code style](https://img.shields.io/badge/code%20style-ruff-000000)](https://docs.astral.sh/ruff/)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Wolren-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/wolren)
 
 </div>
 
